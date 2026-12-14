@@ -34,7 +34,13 @@
   "bundle": {
     "active": true,
     "targets": ["nsis", "msi"],
-    "icon": ["icons/icon.png"],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico",
+      "icons/icon.png"
+    ],
     "shortDescription": "Immersive lyric-first music player",
     "longDescription": "LyraFlow 是一款以全屏动态歌词为核心的沉浸式音乐播放器：本地音频优先，支持 LRC 逐字歌词、双语、多种歌词动画与心象氛围主题。",
     "copyright": "MIT License · LyraFlow contributors",
