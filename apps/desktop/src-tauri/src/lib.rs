@@ -23,6 +23,8 @@ pub struct AudioFile {
     pub extension: String,
     /// 同目录同名歌词文件（.lrc / .ttml），可能没有
     pub lyrics_path: Option<String>,
+    /// 同目录封面（cover/folder/front），可能没有
+    pub cover_path: Option<String>,
     pub size: u64,
 }
 
@@ -49,6 +51,22 @@ fn find_sidecar_lyrics(audio: &Path) -> Option<String> {
             let candidate = parent.join(format!("{stem}.{candidate_ext}"));
             if candidate.is_file() {
                 return Some(candidate.to_string_lossy().to_string());
+            }
+        }
+    }
+    None
+}
+
+/// 同目录封面：cover / folder / front / album，常见图片扩展名。
+fn find_cover(audio: &Path) -> Option<String> {
+    let parent = audio.parent()?;
+    for stem in ["cover", "folder", "front", "album", "artwork"] {
+        for ext in ["jpg", "jpeg", "png", "webp"] {
+            for name in [format!("{stem}.{ext}"), format!("{stem}.{}", ext.to_ascii_uppercase())] {
+                let candidate = parent.join(&name);
+                if candidate.is_file() {
+                    return Some(candidate.to_string_lossy().to_string());
+                }
             }
         }
     }
@@ -93,6 +111,7 @@ fn scan_library(dir: String, limit: Option<usize>) -> Result<ScanResult, String>
                 .unwrap_or_default(),
             extension: ext,
             lyrics_path: find_sidecar_lyrics(path),
+            cover_path: find_cover(path),
             size: meta.map(|m| m.len()).unwrap_or(0),
         });
     }

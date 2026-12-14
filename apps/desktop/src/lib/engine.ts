@@ -30,6 +30,7 @@ export class PlaybackEngine {
   duration = 0;
   volume = 0.8;
   onEnded: (() => void) | null = null;
+  onMetadata: ((duration: number) => void) | null = null;
 
   get isPlaying(): boolean {
     return this.audio ? !this.audio.paused : this.demoPlaying;
@@ -67,7 +68,10 @@ export class PlaybackEngine {
       });
       audio.addEventListener('timeupdate', () => this.emit());
       audio.addEventListener('loadedmetadata', () => {
-        if (Number.isFinite(audio.duration)) this.duration = audio.duration;
+        if (Number.isFinite(audio.duration)) {
+          this.duration = audio.duration;
+          this.onMetadata?.(audio.duration);
+        }
         this.emit();
       });
       this.audio = audio;

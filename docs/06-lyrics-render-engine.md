@@ -236,6 +236,11 @@ value += velocity * h;
 | chorus | 活跃行先画 3 层错位回声（±9px / ±16px，alpha 0.08–0.16） | `drawLine` 的 `mode === 'chorus'` 分支 |
 | mindscape | 非活跃行 `ctx.filter = blur(distance*1.6px)`；活跃行正弦微位移 | `drawLine` 的 filter 分支 |
 | minimal | 辉光 ×0.2、无渐变偏移、无回声 | `glow` 计算与 gradient 分支 |
+| drift | 单行巨型字（×1.85）+ 逐字强调色 + 点阵字块漂浮 + 前后句虚影，完全不走滚动列表 | `drawDriftStage` / `drawGhost` / `drawShard` |
+
+> 浮空模式是 0.2 新增的「影院」路径：`render()` 在检测到 `mode === 'drift'` 后直接调用
+> `drawDriftStage` 并返回，不再执行多行滚动与 `drawAura`。它把同一份布局数据放大使用，
+> 因此不需要额外的解析或排版通道。完整设计说明见 [`07-playback-cinema.md`](07-playback-cinema.md)。
 
 性能注意：`ctx.filter` 在心象模式下要为每行设置/重置，属于较重的操作。当前限制在 ±3 行且 blur ≤ 4.2px，1440p 下实测仍能 60fps；如果要做更重的景深，应该换成离屏 canvas + 模糊纹理。
 

@@ -1,8 +1,10 @@
-import { SubsonicClient } from '@lyraflow/subsonic-client';
 import { useState } from 'react';
-import { trackById } from '../data/library';
-import { engine } from '../lib/engine';
+import { SubsonicClient } from '@lyraflow/subsonic-client';
 import { store, useAppState } from '../state/store';
+import { findTrack, getLibrary } from '../state/library';
+import { engine } from '../lib/engine';
+import { importFromFiles, importFromTauri, isTauri } from '../lib/importer';
+import { setSubsonicClient, syncSubsonicLibrary } from '../lib/subsonic';
 import { Icon } from './Icons';
 
 type Tab = 'local' | 'navidrome';
@@ -15,9 +17,9 @@ export function SourceDialog() {
   const [password, setPassword] = useState(state.subsonic?.password ?? '');
   const [status, setStatus] = useState<'idle' | 'checking' | 'ok' | 'error'>('idle');
   const [message, setMessage] = useState<string | null>(null);
-  const [localName, setLocalName] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
-  const track = trackById.get(state.queue[state.index] ?? '');
+  const track = findTrack(state.queue[state.index] ?? '');
 
   const testConnection = async () => {
     setStatus('checking');
@@ -30,6 +32,28 @@ export function SourceDialog() {
     } catch (error) {
       setStatus('error');
       setMessage(error instanceof Error ? error.message : String(error));
+    }
+  };
+
+  const connectAndSync = async () => {
+    setBusy(true);
+    try {
+      const client = new SubsonicClient({ baseUrl, username, password });
+      await client.ping();
+      setSubsonicClient({ baseUrl, username, password });
+      const count = await syncSubsonicLibrary(40);
+      store.set({
+        subsonic: { baseUrl, username, password },
+        sourceKind: 'subsonic',
+        subsonicStatus: 'ok',
+        sourceOpen: false,
+      });
+      store.notify(`已连接 Navidrome，导入 ${count} 张专辑`);
+    } catch (error) {
+      setStatus('error');
+      setMessage(error instanceof Error ? error.message : String(error));
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -58,33 +82,90 @@ export function SourceDialog() {
         {tab === 'local' && (
           <div className="tab-body">
             <p className="modal-note">
-              选择你合法拥有的音频文件（mp3 / flac / m4a / wav）。文件只在本机读取，不出现在任何服务器上。
-              LyraFlow 不提供、不内置、不抓取任何音频。
+              选择一个你合法拥有的音乐文件夹。LyraFlow 只读取该目录内的音频与同名 .lrc / .ttml，
+              不会扫描其他位置，也不会联网补全信息。
             </p>
-            <label className="dropzone">
-              <Icon name="plus" size={22} />
-              <strong>{localName ?? '选择音频文件'}</strong>
-              <span>为当前曲目「{track?.title ?? '未选择'}」加载本地音频</span>
-              <input
-                type="file"
-                accept="audio/*"
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (!file || !track) return;
-                  const url = URL.createObjectURL(file);
-                  const old = state.audioUrls[track.id];
-                  if (old) URL.revokeObjectURL(old);
-                  store.set({ audioUrls: { ...state.audioUrls, [track.id]: url }, sourceKind: 'local' });
-                  engine.load(track, url);
-                  setLocalName(file.name);
-                  store.notify(`已加载本地音频：${file.name}`);
-                }}
-              />
-            </label>
+
+            {isTauri() ? (
+              <div className="import-grid">
+                <button
+                  type="button"
+                  className="dropzone"
+                  disabled={busy}
+                  onClick={async () => {
+                    setBusy(true);
+                    try {
+                      const result = await importFromTauri();
+                      if (result) {
+                        store.set({ sourceKind: 'local', sourceOpen: false });
+                        store.notify(`已导入 ${result.tracks.length} 首（本地目录）`);
+                      }
+                    } catch (error) {
+                      store.notify(error instanceof Error ? error.message : '导入失败');
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                >
+                  <Icon name="plus" size={22} />
+                  <strong>{busy ? '扫描中…' : '选择音乐文件夹'}</strong>
+                  <span>桌面端：原生目录选择 + Rust 扫描（含同名歌词/封面）</span>
+                </button>
+              </div>
+            ) : (
+              <div className="import-grid">
+                <label className="dropzone">
+                  <Icon name="plus" size={22} />
+                  <strong>选择音乐文件夹</strong>
+                  <span>浏览器：webkitdirectory，文件不离开本机</span>
+                  <input
+                    type="file"
+                    multiple
+                    webkitdirectory=""
+                    onChange={async (e) => {
+                      const files = e.target.files;
+                      if (!files?.length) return;
+                      setBusy(true);
+                      try {
+                        const result = await importFromFiles(files);
+                        if (result) {
+                          store.set({ sourceKind: 'local', sourceOpen: false });
+                          store.notify(`已导入 ${result.tracks.length} 首（本地文件夹）`);
+                        } else {
+                          store.notify('没有找到音频文件（mp3/flac/m4a/wav/ogg）');
+                        }
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                  />
+                </label>
+                <label className="dropzone dropzone--compact">
+                  <Icon name="text" size={20} />
+                  <strong>只加一首</strong>
+                  <span>为当前曲目「{track?.title ?? '未选择'}」加载本地音频</span>
+                  <input
+                    type="file"
+                    accept="audio/*"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (!file || !track) return;
+                      const url = URL.createObjectURL(file);
+                      const old = state.audioUrls[track.id];
+                      if (old) URL.revokeObjectURL(old);
+                      store.set({ audioUrls: { ...state.audioUrls, [track.id]: url }, sourceKind: 'local' });
+                      engine.load(track, url);
+                      store.notify(`已加载本地音频：${file.name}`);
+                    }}
+                  />
+                </label>
+              </div>
+            )}
+
             <ul className="bullet-list">
-              <li>音频与歌词保存在你自己的磁盘上，卸载即清除。</li>
-              <li>歌词支持同目录同名 .lrc / .ttml（v0.4 自动匹配，当前用「导入歌词」）。</li>
-              <li>不扫描全盘：只选择你点名的文件或目录（Tauri 侧 <code>scan_library</code> 命令）。</li>
+              <li>文件名按「艺人 - 标题」解析；没有分隔符时用文件夹名当艺人。</li>
+              <li>同名 .lrc / .ttml 会自动匹配；封面取 cover/folder/front 图片。</li>
+              <li>当前曲库：{getLibrary().tracks.length} 首 / {getLibrary().albums.length} 张专辑。</li>
             </ul>
           </div>
         )}
@@ -92,8 +173,8 @@ export function SourceDialog() {
         {tab === 'navidrome' && (
           <div className="tab-body">
             <p className="modal-note">
-              连接你自己的 Navidrome / Airsonic / Gonic 服务器。流地址由服务器签发，歌词走
-              OpenSubsonic 的 <code>getLyricsBySongId</code>。LyraFlow 只做客户端，不缓存、不转分发。
+              连接你自己的 Navidrome / Airsonic / Gonic。专辑与歌曲列表来自你的服务器，播放走服务器签发的流地址，
+              歌词走 OpenSubsonic 的 <code>getLyricsBySongId</code>。LyraFlow 只做客户端。
             </p>
             <div className="form-grid">
               <label>
@@ -119,28 +200,14 @@ export function SourceDialog() {
               <button type="button" className="btn btn--ghost" onClick={testConnection} disabled={status === 'checking'}>
                 {status === 'checking' ? '连接中…' : '测试连接'}
               </button>
-              <button
-                type="button"
-                className="btn btn--primary"
-                disabled={!username || !password}
-                onClick={() => {
-                  store.set({
-                    subsonic: { baseUrl, username, password },
-                    sourceKind: 'subsonic',
-                    subsonicStatus: status === 'ok' ? 'ok' : 'idle',
-                  });
-                  localStorage.setItem('lyraflow.subsonic', JSON.stringify({ baseUrl, username }));
-                  store.notify('已保存音源配置（密码不进 localStorage，仅本次会话）');
-                  store.set({ sourceOpen: false });
-                }}
-              >
-                保存并启用
+              <button type="button" className="btn btn--primary" disabled={!username || !password || busy} onClick={connectAndSync}>
+                {busy ? '同步中…' : '连接并导入专辑'}
               </button>
               {message && <span className={`status status--${status}`}>{message}</span>}
             </div>
             <p className="setting-footnote">
-              桌面端（Tauri）通过 Rust 侧代理请求，绕过浏览器 CORS；Web 预览模式需要服务器允许 CORS。
-              密码只用于计算 token，不会写入磁盘。
+              密码只用于计算 token，不写入磁盘；下次启动需要重新输入。Web 预览需要服务器允许 CORS，
+              桌面端后续会走 Rust 代理。
             </p>
           </div>
         )}

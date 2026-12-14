@@ -1,6 +1,8 @@
 import { loadLyrics } from '@lyraflow/lyrics-core';
-import { albums, formatTime, trackById, tracksWithCovers } from '../data/library';
 import { store, useAppState } from '../state/store';
+import { useLibrary } from '../state/library';
+import { formatTime } from '../data/library';
+import type { Track } from '../data/library';
 import { Icon } from './Icons';
 
 const BADGE_LABEL: Record<string, string> = {
@@ -9,20 +11,23 @@ const BADGE_LABEL: Record<string, string> = {
   ttml: 'TTML',
 };
 
-function badgesFor(trackId: string) {
-  const track = trackById.get(trackId);
-  if (!track?.lyrics) return [{ text: '待补歌词', tone: 'muted' as const }];
+function badgesFor(track: Track) {
+  if (!track.lyrics) return [{ text: '待补歌词', tone: 'muted' as const }];
   const doc = loadLyrics(track.lyrics);
   const badges: { text: string; tone: 'accent' | 'muted' | 'plain' }[] = [
     { text: BADGE_LABEL[track.lyricsFormat ?? 'lrc'] ?? '行级', tone: 'accent' },
   ];
   if (doc.lines.some((l) => l.translation)) badges.push({ text: '双语', tone: 'plain' });
+  if (track.source === 'subsonic') badges.push({ text: '服务器', tone: 'plain' });
+  if (track.source === 'local') badges.push({ text: '本地', tone: 'plain' });
   return badges;
 }
 
 export function TrackList({ trackIds, showAlbum = true }: { trackIds: string[]; showAlbum?: boolean }) {
   const state = useAppState();
+  const { tracks } = useLibrary();
   const currentId = state.queue[state.index];
+  const byId = new Map(tracks.map((t) => [t.id, t]));
 
   return (
     <div className="track-list">
@@ -35,10 +40,10 @@ export function TrackList({ trackIds, showAlbum = true }: { trackIds: string[]; 
         <span className="col-time">时长</span>
       </div>
       {trackIds.map((id, i) => {
-        const track = trackById.get(id);
+        const track = byId.get(id);
         if (!track) return null;
         const isCurrent = id === currentId;
-        const badges = badgesFor(id);
+        const badges = badgesFor(track);
         return (
           <button
             key={id}
@@ -78,6 +83,8 @@ export function TrackList({ trackIds, showAlbum = true }: { trackIds: string[]; 
 
 export function LibraryView() {
   const state = useAppState();
+  const { albums, tracks } = useLibrary();
+  const spotlight = albums.find((a) => a.id === state.spotlightAlbumId) ?? albums[0];
 
   return (
     <div className="view">
@@ -87,51 +94,60 @@ export function LibraryView() {
           <h1>发现</h1>
         </div>
         <div className="head-actions">
-          <label className="search">
+          <button type="button" className="search" onClick={() => store.set({ searchOpen: true })}>
             <Icon name="search" size={18} />
-            <input placeholder="搜索歌曲、专辑、歌手" aria-label="搜索" />
+            <span className="search-placeholder">搜索歌曲、专辑、歌手</span>
             <kbd>⌘K</kbd>
-          </label>
+          </button>
           <button type="button" className="icon-btn" onClick={() => store.set({ sourceOpen: true })} title="添加音源">
             <Icon name="plus" />
           </button>
         </div>
       </header>
 
-      <section className="spotlight glass">
-        <img className="spotlight-cover" src={albums[0]!.cover} alt={`${albums[0]!.title} 封面`} />
-        <div className="spotlight-body">
-          <p className="eyebrow">本周聚焦 · {albums[0]!.year}</p>
-          <h2>{albums[0]!.title}</h2>
-          <p className="spotlight-artist">{albums[0]!.artist}</p>
-          <p className="spotlight-desc">{albums[0]!.description}</p>
-          <div className="spotlight-meta">
-            <span>全部逐字</span>
-            <span>双语对照</span>
-            <span>92 BPM</span>
+      {spotlight && (
+        <section className="spotlight glass">
+          <img className="spotlight-cover" src={spotlight.cover} alt={`${spotlight.title} 封面`} />
+          <div className="spotlight-body">
+            <p className="eyebrow">本周聚焦 · {spotlight.year}</p>
+            <h2>{spotlight.title}</h2>
+            <p className="spotlight-artist">{spotlight.artist}</p>
+            <p className="spotlight-desc">{spotlight.description}</p>
+            <div className="spotlight-meta">
+              <span>逐字同步</span>
+              <span>双语对照</span>
+              <span>{state.mode === 'drift' ? '浮空模式' : '流光模式'}</span>
+            </div>
+            <div className="spotlight-actions">
+              <button
+                type="button"
+                className="btn btn--primary"
+                onClick={() => {
+                  const ids = spotlight.trackIds.filter((id) => tracks.some((t) => t.id === id));
+                  if (ids.length) store.playCollection(ids);
+                }}
+              >
+                <Icon name="play" size={16} />
+                开始聆听
+              </button>
+              <button type="button" className="btn btn--ghost" onClick={() => store.openAlbum(spotlight.id)}>
+                查看专辑
+              </button>
+            </div>
           </div>
-          <div className="spotlight-actions">
-            <button type="button" className="btn btn--primary" onClick={() => store.playPlaylist('p1')}>
-              <Icon name="play" size={16} />
-              开始聆听
-            </button>
-            <button type="button" className="btn btn--ghost" onClick={() => store.openAlbum(albums[0]!.id)}>
-              查看专辑
-            </button>
+          <div className="spotlight-lyric" aria-hidden="true">
+            <span className="sl-label">LYRICS · 逐字同步</span>
+            <p className="sl-line sl-line--lit">夜航 夜航 别问我去哪里</p>
+            <p className="sl-line">月光是唯一的坐标</p>
+            <p className="sl-line sl-line--dim">把昨天留在岸</p>
+            <div className="sl-meta">
+              <span>浮空</span>
+              <span>92 BPM</span>
+            </div>
           </div>
-        </div>
-        <div className="spotlight-lyric" aria-hidden="true">
-          <span className="sl-label">LYRICS · 逐字同步</span>
-          <p className="sl-line sl-line--lit">夜航 夜航 别问我去哪里</p>
-          <p className="sl-line">月光是唯一的坐标</p>
-          <p className="sl-line sl-line--dim">把昨天留在岸</p>
-          <div className="sl-meta">
-            <span>流光</span>
-            <span>92 BPM</span>
-          </div>
-        </div>
-        <div className="spotlight-glow" aria-hidden="true" />
-      </section>
+          <div className="spotlight-glow" aria-hidden="true" />
+        </section>
+      )}
 
       <section className="block">
         <div className="block-head">
@@ -161,9 +177,11 @@ export function LibraryView() {
       <section className="block">
         <div className="block-head">
           <h3>全部歌曲</h3>
-          <span className="block-hint">{tracksWithCovers.length} 首 · 演示曲库（原创歌词）</span>
+          <span className="block-hint">
+            {tracks.length} 首 · {state.sourceKind === 'demo' ? '演示曲库（原创歌词）' : state.sourceKind === 'local' ? '本地导入' : 'Navidrome'}
+          </span>
         </div>
-        <TrackList trackIds={tracksWithCovers.map((t) => t.id)} />
+        <TrackList trackIds={tracks.map((t) => t.id)} />
       </section>
 
       <footer className="view-foot">
@@ -174,7 +192,7 @@ export function LibraryView() {
               ? '本地文件：仅在本机播放'
               : 'Navidrome：音频流由你的服务器提供'}
         </span>
-        <span>MIT License · LyraFlow 0.1.0</span>
+        <span>MIT License · LyraFlow 0.2.0</span>
       </footer>
     </div>
   );

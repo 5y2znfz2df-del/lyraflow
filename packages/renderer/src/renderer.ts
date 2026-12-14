@@ -24,7 +24,7 @@ import {
 import { layoutDocument, visibleRange, type LineLayout } from './layout';
 import { Spring } from './spring';
 
-export type LyricMode = 'flow' | 'float' | 'chorus' | 'mindscape' | 'minimal';
+export type LyricMode = 'flow' | 'float' | 'chorus' | 'mindscape' | 'minimal' | 'drift';
 
 export const LYRIC_MODES: { id: LyricMode; name: string; hint: string }[] = [
   { id: 'flow', name: '流光', hint: '渐变光带随逐字进度扫过，默认模式' },
@@ -32,6 +32,7 @@ export const LYRIC_MODES: { id: LyricMode; name: string; hint: string }[] = [
   { id: 'chorus', name: '群唱', hint: '整行叠三层错位回声，副歌与合唱段落更饱满' },
   { id: 'mindscape', name: '心象', hint: '景深式模糊 + 辉光，活跃行清晰、上下文虚化' },
   { id: 'minimal', name: '素读', hint: '关闭一切装饰，只保留逐字高亮' },
+  { id: 'drift', name: '浮空', hint: '巨型单行 + 点阵字块漂浮 + 前后句虚影（影院感）' },
 ];
 
 export interface LyricStyle {
@@ -121,6 +122,7 @@ export class LyricRenderer {
   private lastActiveIndex = -1;
   private lastTime = 0;
   private rafCount = 0;
+  private dotPattern: CanvasPattern | null = null;
 
   constructor(canvas: HTMLCanvasElement, options: LyricRendererOptions) {
     const ctx = canvas.getContext('2d', { alpha: true, desynchronized: true });
@@ -141,6 +143,7 @@ export class LyricRenderer {
 
   setOptions(patch: Partial<LyricRendererOptions>): void {
     const prevStyle = this.options.style;
+    const prevMode = this.options.mode;
     const nextStyle = { ...prevStyle, ...(patch.style ?? {}) };
     const fontChanged =
       nextStyle.fontFamily !== prevStyle.fontFamily ||
@@ -153,7 +156,8 @@ export class LyricRenderer {
       style: nextStyle,
       theme: { ...this.options.theme, ...(patch.theme ?? {}) },
     };
-    if (fontChanged) this.layoutDirty = true;
+    // 浮空模式的字号不同，切模式必须重排
+    if (fontChanged || (patch.mode !== undefined && patch.mode !== prevMode)) this.layoutDirty = true;
   }
 
   get mode(): LyricMode {
@@ -197,13 +201,18 @@ export class LyricRenderer {
       return;
     }
     const style = this.options.style;
-    const fontSize = style.fontSize * this.scale;
+    const fontSize = style.fontSize * this.scale * this.driftScale();
     this.layouts = layoutDocument(this.doc, this.measure, {
       font: this.fontString(fontSize),
       letterSpacing: style.letterSpacing * fontSize,
-      maxWidth: this.width * style.maxWidthRatio,
+      maxWidth: this.width * (this.options.mode === 'drift' ? 0.92 : style.maxWidthRatio),
     });
     this.layoutDirty = false;
+  }
+
+  /** 浮空模式把字号放大到 1.85 倍：单行撑满画面，接近影院字幕的比例。 */
+  private driftScale(): number {
+    return this.options.mode === 'drift' ? 1.85 : 1;
   }
 
   /** 主渲染入口：由外部 RAF 驱动，返回本帧时间轴状态。 */
@@ -242,7 +251,7 @@ export class LyricRenderer {
 
     const style = this.options.style;
     const theme = this.options.theme;
-    const lineHeightPx = style.fontSize * this.scale * style.lineHeight;
+    const lineHeightPx = style.fontSize * this.scale * style.lineHeight * this.driftScale();
     const centerY = this.height * 0.5;
 
     // 首次渲染（进入页面时已在歌曲中段）或大跨度跳转：直接落位，不从第一行滑过来
@@ -250,6 +259,12 @@ export class LyricRenderer {
       this.scroll.snap(target);
     }
     this.lastActiveIndex = frame.lineIndex;
+
+    // 浮空模式是「单行影院」：只画当前句 + 前后句虚影 + 漂浮字块
+    if (this.options.mode === 'drift') {
+      this.drawDriftStage(frame, effectiveTime, centerY, lineHeightPx, input);
+      return frame;
+    }
 
     const [from, to] = visibleRange(frame.lineIndex, this.layouts.length, 3);
 
@@ -275,6 +290,189 @@ export class LyricRenderer {
     }
 
     return frame;
+  }
+
+  /**
+   * 浮空（drift）模式：一次只服务一句歌词。
+   *
+   * 参考「影院歌词」的做法：
+   *   - 当前句用接近满宽的巨型字，逐字填充，当前字用强调色；
+   *   - 上一句/下一句以 1.1–1.9 倍字号做成虚影，提供上下文但不抢焦点；
+   *   - 若干「点阵字块」在空间里缓慢上浮，制造漂浮感；
+   *   - 不使用滚动列表，因此没有行距抖动。
+   */
+  private drawDriftStage(
+    frame: LyricFrame,
+    time: number,
+    centerY: number,
+    lineHeightPx: number,
+    input: RenderInput,
+  ): void {
+    const ctx = this.ctx;
+    const theme = this.options.theme;
+    const style = this.options.style;
+    const idx = frame.lineIndex;
+    const fontSize = style.fontSize * this.scale * this.driftScale();
+    const weight = Math.max(300, style.fontWeight - 190);
+    const energy = clamp01(input.energy ?? 0);
+    const pulse = this.beatPulse(time);
+
+    if (idx < 0) {
+      this.drawGhost(0, 1.5, 0.05, centerY, fontSize, weight);
+      return;
+    }
+    const layout = this.layouts[idx];
+    if (!layout) return;
+
+    // 光池：让巨型字浮在空气里
+    const radius = Math.min(this.width * 0.6, layout.line.width * 0.75 + 260);
+    const pool = ctx.createRadialGradient(this.width / 2, centerY, 0, this.width / 2, centerY, radius);
+    pool.addColorStop(0, this.alpha(theme.glow, 0.05 + 0.03 * pulse + energy * 0.02));
+    pool.addColorStop(1, this.alpha(theme.glow, 0));
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillStyle = pool;
+    ctx.fillRect(0, 0, this.width, this.height);
+    ctx.restore();
+
+    // 前后句虚影：限制在画面宽度以内，避免边缘出现被硬切的半个字
+    this.drawGhost(idx - 1, 1.05, 0.026, centerY - lineHeightPx * 1.32, fontSize, weight);
+    this.drawGhost(idx + 1, 1.0, 0.02, centerY + lineHeightPx * 1.12, fontSize, weight);
+
+    // 点阵字块：确定性随机，避免每帧抖动
+    this.ensureDotPattern();
+    const rnd = mulberry32((idx + 1) * 7919 + 17);
+    const chars = Array.from(layout.line.text).filter((c) => c.trim().length > 0);
+    if (chars.length > 0) {
+      for (let s = 0; s < 8; s += 1) {
+        const a = rnd();
+        const b = rnd();
+        const c = rnd();
+        const d = rnd();
+        const ch = chars[Math.floor(a * chars.length)] ?? '·';
+        const phase = ((time * 0.05 + b) % 1 + 1) % 1;
+        const x = this.width * (0.07 + c * 0.86);
+        const y = centerY + lineHeightPx * (1.25 - phase * 1.9) + (d - 0.5) * lineHeightPx * 0.6;
+        const alpha = Math.sin(Math.PI * phase) * (0.12 + d * 0.16);
+        const scale = (0.5 + c * 0.7) * (fontSize / 150);
+        const rot = (b - 0.5) * 0.5;
+        this.drawShard(ch, x, y, scale, rot, alpha, fontSize);
+      }
+    }
+
+    // 主行：逐字填充 + 当前字强调色 + 轻微上浮
+    let current = -1;
+    frame.wordProgress.forEach((p, i) => {
+      if (p > 0) current = i;
+    });
+
+    ctx.save();
+    ctx.translate(this.width / 2, centerY);
+    ctx.scale(layout.fit, layout.fit);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.font = `${weight} ${Math.round(fontSize)}px ${style.fontFamily}`;
+    const x0 = -layout.line.width / 2;
+
+    layout.line.words.forEach((word, i) => {
+      const progress = clamp01(frame.wordProgress[i] ?? 0);
+      const isCurrent = i === current;
+      const lift = isCurrent ? -5 - Math.sin(time * 2.4 + i) * 1.6 : 0;
+      const sx = isCurrent ? 1.05 : 1;
+
+      ctx.save();
+      ctx.translate(x0 + word.x, lift);
+      ctx.scale(sx, sx);
+      ctx.globalAlpha = progress >= 1 ? 1 : 0.88;
+      ctx.fillStyle = progress >= 1 ? theme.active : theme.idle;
+      ctx.fillText(word.text, 0, 0);
+
+      if (progress > 0) {
+        ctx.save();
+        ctx.globalAlpha = 1;
+        ctx.beginPath();
+        ctx.rect(0, -fontSize, word.width * easeOutCubic(progress) + 0.5, fontSize * 2);
+        ctx.clip();
+        ctx.fillStyle = isCurrent ? theme.active2 : theme.active;
+        if (isCurrent || progress < 1) {
+          ctx.shadowColor = theme.glow;
+          ctx.shadowBlur = 24 * (0.45 + energy) + pulse * 8;
+        }
+        ctx.fillText(word.text, 0, 0);
+        ctx.restore();
+      }
+      ctx.restore();
+    });
+    ctx.restore();
+
+    // 译文
+    if (style.showTranslation && layout.line.translation) {
+      ctx.save();
+      ctx.translate(this.width / 2, centerY + lineHeightPx * 0.5);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = `${Math.round(fontSize * 0.3)}px ${style.fontFamily}`;
+      ctx.globalAlpha = 0.62;
+      ctx.fillStyle = theme.translation;
+      ctx.fillText(layout.line.translation, 0, 0);
+      ctx.restore();
+    }
+  }
+
+  private drawGhost(index: number, mult: number, alpha: number, y: number, fontSize: number, weight: number): void {
+    const layout = this.layouts[index];
+    if (!layout) return;
+    const ctx = this.ctx;
+    // 超长行做宽度钳制：宁可小一点，也不要在屏幕边缘切出半个字
+    const natural = layout.line.width * layout.fit * mult;
+    const maxW = this.width * 0.9;
+    const m = natural > maxW ? maxW / (layout.line.width * layout.fit) : mult;
+    ctx.save();
+    ctx.translate(this.width / 2, y);
+    ctx.scale(m, m);
+    ctx.globalAlpha = alpha;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `${weight} ${Math.round(fontSize)}px ${this.options.style.fontFamily}`;
+    if (typeof ctx.filter === 'string') ctx.filter = 'blur(1.8px)';
+    ctx.fillStyle = this.options.theme.active;
+    ctx.fillText(layout.line.text, 0, 0);
+    ctx.restore();
+  }
+
+  /** 点阵字块：用点阵 pattern 填充文字，再叠三帧拖影。 */
+  private drawShard(text: string, x: number, y: number, scale: number, rot: number, alpha: number, fontSize: number): void {
+    const ctx = this.ctx;
+    const theme = this.options.theme;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(rot);
+    ctx.scale(scale, scale * 0.95);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `600 ${Math.round(fontSize * 1.45)}px ${this.options.style.fontFamily}`;
+    ctx.fillStyle = this.dotPattern ?? theme.active;
+    ctx.shadowColor = theme.glow;
+    for (let t = 0; t < 3; t += 1) {
+      ctx.globalAlpha = alpha * (1 - t * 0.32);
+      ctx.shadowBlur = (18 - t * 5) * Math.max(0.4, alpha * 3);
+      ctx.fillText(text, 0, -t * 9);
+    }
+    ctx.restore();
+  }
+
+  private ensureDotPattern(): void {
+    if (this.dotPattern) return;
+    const tile = document.createElement('canvas');
+    tile.width = 5;
+    tile.height = 5;
+    const g = tile.getContext('2d');
+    if (!g) return;
+    g.fillStyle = 'rgba(255,255,255,0.94)';
+    g.beginPath();
+    g.arc(1.4, 1.4, 1.05, 0, Math.PI * 2);
+    g.fill();
+    this.dotPattern = this.ctx.createPattern(tile, 'repeat');
   }
 
   private drawAura(frame: LyricFrame, centerY: number, scrollValue: number, lineHeightPx: number): void {
@@ -535,3 +733,16 @@ export class LyricRenderer {
     return activeLineIndex(this.doc.lines, Math.max(0, time + (this.options.offset ?? 0)));
   }
 }
+
+/** 确定性伪随机：漂浮字块的位置只跟行号有关，不随帧抖动。 */
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+

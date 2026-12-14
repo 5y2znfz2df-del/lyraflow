@@ -1,9 +1,10 @@
 import { Icon } from './Icons';
-import { playlists } from '../data/library';
+import { useLibrary } from '../state/library';
 import { store, useAppState } from '../state/store';
 
 export function Sidebar() {
   const state = useAppState();
+  const { playlists, tracks, albums } = useLibrary();
 
   return (
     <aside className="rail">
@@ -26,13 +27,15 @@ export function Sidebar() {
           <Icon name="disc" />
           <span>发现</span>
         </button>
-        <button type="button" className="rail-item" onClick={() => store.notify('「我喜欢的」在 v0.2 接入（需本地索引）')}>
-          <Icon name="heart" />
-          <span>我喜欢的</span>
+        <button type="button" className="rail-item" onClick={() => store.set({ searchOpen: true })}>
+          <Icon name="search" />
+          <span>搜索</span>
+          <kbd className="rail-kbd">⌘K</kbd>
         </button>
-        <button type="button" className="rail-item" onClick={() => store.notify('队列功能在 MVP · 第 3 周（见 docs/02）')}>
+        <button type="button" className="rail-item" onClick={() => store.set({ queueOpen: true })}>
           <Icon name="queue" />
           <span>播放队列</span>
+          <kbd className="rail-kbd">{state.queue.length}</kbd>
         </button>
       </nav>
 
@@ -53,9 +56,11 @@ export function Sidebar() {
 
       <div className="rail-section rail-section--grow">
         <div className="rail-note">
-          <span>演示曲库</span>
-          <strong>8 首 · 3 篇逐字歌词</strong>
-          <em>不含任何第三方音频或版权歌词</em>
+          <span>曲库</span>
+          <strong>
+            {tracks.length} 首 · {albums.length} 张专辑
+          </strong>
+          <em>本地优先，不含第三方音频或版权歌词</em>
         </div>
       </div>
 
@@ -68,8 +73,12 @@ export function Sidebar() {
           <Icon name="sliders" size={18} />
           <span>外观</span>
         </button>
+        <button type="button" className="rail-item rail-item--small" onClick={() => store.set({ shortcutsOpen: true })}>
+          <Icon name="info" size={18} />
+          <span>快捷键</span>
+        </button>
         <div className="rail-meta">
-          MIT · v0.1.0
+          MIT · v0.2.0
           <br />
           本地优先 · 不抓取音频
         </div>

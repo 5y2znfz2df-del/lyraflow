@@ -8,6 +8,8 @@
 
 import { coverSvg } from '../lib/covers';
 
+export type TrackSource = 'demo' | 'local' | 'subsonic';
+
 export interface Track {
   id: string;
   title: string;
@@ -21,6 +23,17 @@ export interface Track {
   /** 演示用的内嵌歌词文本（真实产品从文件/服务器读取） */
   lyrics?: string;
   lyricsFormat?: 'eslrc' | 'lrc' | 'ttml';
+  /** 音源：演示 / 本地文件 / Navidrome */
+  source?: TrackSource;
+  /** 可直接播放的 URL（本地 blob、Tauri convertFileSrc、服务器 stream） */
+  url?: string;
+  /** 本地文件路径（Tauri 重载后可重新生成 URL） */
+  audioPath?: string;
+  /** 同目录歌词路径（Tauri 用命令读取） */
+  lyricsPath?: string;
+  /** 服务器歌曲 id */
+  serverId?: string;
+  serverAlbumId?: string;
 }
 
 export interface Album {
@@ -31,6 +44,9 @@ export interface Album {
   cover: string;
   description: string;
   trackIds: string[];
+  source?: TrackSource;
+  /** Navidrome 专辑 id */
+  serverId?: string;
 }
 
 export interface Playlist {

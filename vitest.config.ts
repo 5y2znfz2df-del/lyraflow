@@ -14,7 +14,7 @@ export default defineConfig({
   },
   test: {
     environment: 'node',
-    include: ['packages/**/*.test.ts'],
+    include: ['packages/**/*.test.ts', 'apps/desktop/src/**/*.test.ts'],
     // Windows 沙箱下 forks 池会被拒绝（spawn EPERM），统一用线程池
     pool: 'threads',
   },

@@ -2,6 +2,8 @@ import { LYRIC_MODES } from '@lyraflow/renderer';
 import type { Theme } from '@lyraflow/theme-kit';
 import { themeCssVars } from '@lyraflow/theme-kit';
 import { store, useAppState } from '../state/store';
+import { findTrack } from '../state/library';
+import { downloadThemeJson, extractDominantColor } from '../lib/colors';
 import { Icon } from './Icons';
 
 const FONT_PRESETS = [
@@ -49,6 +51,7 @@ function Range({
 export function SettingsDrawer({ theme, variant }: { theme: Theme; variant: number }) {
   const state = useAppState();
   const style = state.style;
+  const track = findTrack(state.queue[state.index] ?? '');
 
   return (
     <aside className="drawer glass" role="dialog" aria-label="外观与动画设置">
@@ -63,6 +66,28 @@ export function SettingsDrawer({ theme, variant }: { theme: Theme; variant: numb
       </header>
 
       <div className="drawer-scroll">
+        <section className="setting-block">
+          <h3>播放页布局</h3>
+          <div className="mode-list">
+            <button
+              type="button"
+              className={`mode-card ${state.dockStyle === 'cinema' ? 'is-active' : ''}`}
+              onClick={() => store.set({ dockStyle: 'cinema' })}
+            >
+              <strong>影院</strong>
+              <span>只有进度胶囊 + 齿轮，控件自动隐藏</span>
+            </button>
+            <button
+              type="button"
+              className={`mode-card ${state.dockStyle === 'full' ? 'is-active' : ''}`}
+              onClick={() => store.set({ dockStyle: 'full' })}
+            >
+              <strong>完整</strong>
+              <span>运输、音量、模式切换常驻底部</span>
+            </button>
+          </div>
+        </section>
+
         <section className="setting-block">
           <h3>动画模式</h3>
           <div className="mode-list">
@@ -85,7 +110,7 @@ export function SettingsDrawer({ theme, variant }: { theme: Theme; variant: numb
           <Row label="字体系">
             <select
               className="select"
-              value={FONT_PRESETS.findIndex((f) => f.family === style.fontFamily)}
+              value={Math.max(0, FONT_PRESETS.findIndex((f) => f.family === style.fontFamily))}
               onChange={(e) => store.patchStyle({ fontFamily: FONT_PRESETS[Number(e.target.value)]!.family })}
             >
               {FONT_PRESETS.map((f, i) => (
@@ -139,26 +164,87 @@ export function SettingsDrawer({ theme, variant }: { theme: Theme; variant: numb
               <button
                 key={v}
                 type="button"
-                className={`swatch ${variant === v ? 'is-active' : ''}`}
+                className={`swatch ${variant === v && !state.coverTheme ? 'is-active' : ''}`}
                 style={
                   {
                     '--sw1': v === variant ? theme.colors.accent : '#3a3f47',
                     '--sw2': v === variant ? theme.colors.accent2 : '#252a31',
                   } as React.CSSProperties
                 }
-                onClick={() => store.set({ themeVariant: v })}
+                onClick={() => {
+                  store.set({ themeVariant: v, coverTheme: null });
+                }}
                 aria-label={`主题 ${v + 1}`}
               >
                 <span />
               </button>
             ))}
           </div>
+
+          <div className="setting-inline">
+            <button
+              type="button"
+              className="btn btn--ghost btn--tiny"
+              disabled={!track}
+              onClick={async () => {
+                if (!track) return;
+                const color = await extractDominantColor(track.cover);
+                if (color) {
+                  store.set({ coverTheme: color });
+                  store.notify(`已从封面取色 ${color}`);
+                } else {
+                  store.notify('封面取色失败（图片可能不允许读取）');
+                }
+              }}
+            >
+              <Icon name="sparkle" size={14} />
+              从封面取色
+            </button>
+            {state.coverTheme && (
+              <button type="button" className="link-btn" onClick={() => store.set({ coverTheme: null })}>
+                恢复自动主题
+              </button>
+            )}
+          </div>
+
           <Row label="背景模糊" hint={`${state.blur}px`}>
             <Range value={state.blur} min={0} max={64} step={1} onChange={(v) => store.set({ blur: v })} />
           </Row>
           <Row label="颗粒噪点" hint={`${Math.round(state.grain * 100)}%`}>
-            <Range value={state.grain} min={0} max={0.12} step={0.002} onChange={(v) => store.set({ grain: v })} format={(v) => `${Math.round(v * 100)}%`} />
+            <Range
+              value={state.grain}
+              min={0}
+              max={0.12}
+              step={0.002}
+              onChange={(v) => store.set({ grain: v })}
+              format={(v) => `${Math.round(v * 100)}%`}
+            />
           </Row>
+          <div className="setting-inline">
+            <label className="file-btn file-btn--small">
+              自定义背景图
+              <input
+                type="file"
+                accept="image/*"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  if (file.size > 2.5 * 1024 * 1024) {
+                    store.notify('图片请小于 2.5MB（会存到本地设置里）');
+                    return;
+                  }
+                  const reader = new FileReader();
+                  reader.onload = () => store.set({ backgroundImage: String(reader.result) });
+                  reader.readAsDataURL(file);
+                }}
+              />
+            </label>
+            {state.backgroundImage && (
+              <button type="button" className="link-btn" onClick={() => store.set({ backgroundImage: null })}>
+                恢复封面背景
+              </button>
+            )}
+          </div>
         </section>
 
         <section className="setting-block">
@@ -192,12 +278,17 @@ export function SettingsDrawer({ theme, variant }: { theme: Theme; variant: numb
             <div>
               <strong>{theme.name}</strong>
               <span>
-                {theme.origin === 'auto' ? '心象引擎 · 本地算法' : '手动'} · {theme.mood.join(' / ')} · {theme.bpm ?? '—'} BPM
+                {state.coverTheme ? '封面取色' : theme.origin === 'auto' ? '心象引擎 · 本地算法' : '手动'} · {theme.mood.join(' / ')}
               </span>
             </div>
           </div>
+          <div className="setting-inline">
+            <button type="button" className="btn btn--ghost btn--tiny" onClick={() => downloadThemeJson(theme)}>
+              导出主题 JSON
+            </button>
+          </div>
           <p className="setting-footnote">
-            主题由歌词文本、曲风关键词与 BPM 推导，离线运行。接入云端模型时接口不变（见 docs/06）。
+            主题由歌词文本、曲风关键词与 BPM 推导，离线运行；设置自动保存在本机。
           </p>
         </section>
       </div>

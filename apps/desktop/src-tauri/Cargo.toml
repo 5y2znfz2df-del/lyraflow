@@ -1,6 +1,6 @@
 [package]
 name = "lyraflow"
-version = "0.1.0"
+version = "0.2.0"
 description = "LyraFlow — immersive, lyric-first music player"
 authors = ["LyraFlow contributors"]
 edition = "2021"

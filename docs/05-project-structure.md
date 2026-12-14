@@ -38,6 +38,7 @@ lyraflow/
 │   ├── 04-ui-design-reference.md  界面设计参考
 │   ├── 05-project-structure.md    本文件
 │   └── 06-lyrics-render-engine.md 核心渲染代码说明
+│   └── 07-playback-cinema.md      影院 / 浮空播放页设计说明
 ├── scripts/
 │   └── make-icon.mjs              零依赖生成 512×512 PNG 图标
 ├── packages/
@@ -79,20 +80,28 @@ lyraflow/
     ├── src/
     │   ├── main.tsx
     │   ├── App.tsx                外壳、路由、主题、键盘、深链
-    │   ├── state/store.ts         外部 store + 动作（playTrack/next/...）
+    │   ├── state/store.ts         外部 store + 动作（playTrack/next/queue）
+    │   ├── state/library.ts       曲库注册表（演示 / 本地 / 服务器混排）
     │   ├── lib/engine.ts          播放引擎（HTMLAudio + 演示时钟 + Analyser）
+    │   ├── lib/importer.ts        本地文件夹导入（浏览器 / Tauri）
+    │   ├── lib/subsonic.ts        Navidrome 同步、专辑懒加载、歌词转换
+    │   ├── lib/persist.ts         设置持久化（localStorage，含降级）
+    │   ├── lib/colors.ts          封面取色 + 主题 JSON 导出
     │   ├── lib/covers.ts          SVG 程序化封面
     │   ├── data/library.ts        演示曲库（8 首 / 3 篇原创歌词）
-    │   ├── styles/global.css      设计系统（tokens、玻璃、布局、动效）
+    │   ├── styles/global.css      设计系统（tokens、玻璃、影院布局、动效）
     │   └── components/
     │       ├── Icons.tsx          内联 SVG 图标
     │       ├── Sidebar.tsx
     │       ├── LibraryView.tsx    海报墙 + 聚焦卡 + 曲目表（TrackList）
-    │       ├── PlaylistView.tsx   专辑/歌单详情
-    │       ├── NowPlaying.tsx     全屏歌词舞台 + 胶囊控制
-    │       ├── ProgressBar.tsx    拖拽进度条
-    │       ├── SettingsDrawer.tsx 11 参数外观面板
-    │       ├── SourceDialog.tsx   本地文件 / Navidrome
+    │       ├── PlaylistView.tsx   专辑/歌单详情（服务器专辑懒加载）
+    │       ├── NowPlaying.tsx     影院/完整播放页 + 自动隐藏
+    │       ├── ProgressBar.tsx    拖拽进度条（直接写 DOM）
+    │       ├── SettingsDrawer.tsx 布局/模式/字体/背景/主题/偏移
+    │       ├── SourceDialog.tsx   本地导入 / Navidrome 连接
+    │       ├── QueueDrawer.tsx    播放队列（重排 / 移除 / 清空）
+    │       ├── SearchPalette.tsx  ⌘K 搜索面板
+    │       ├── ShortcutsDialog.tsx
     │       ├── LyricsImportDialog.tsx
     │       └── Toast.tsx
     └── src-tauri/
@@ -257,6 +266,7 @@ node scripts/make-icon.mjs
 | 层级 | 工具 | 现状 | 计划 |
 | --- | --- | --- | --- |
 | 解析器 | Vitest | 17 条（LRC/ESLRC/TTML/Subsonic/时间格式） | 增加到 40 条，覆盖脏数据 |
+| 文件名解析 | Vitest | 4 条（艺人 - 标题 / 音轨号 / 回退） | 加多语言与特殊字符 |
 | 时间轴 | Vitest | 二分查找、逐字进度、偏移 | 加 10 万行性能基准 |
 | 布局/弹簧 | Vitest | auto-fit、可见窗口、弹簧收敛 | 加多语言字体宽度用例 |
 | 渲染 | 手工 + 未来 Playwright 截图 | 未自动化 | v0.2 加「固定时间点截图对比」 |
@@ -264,6 +274,7 @@ node scripts/make-icon.mjs
 | E2E | Playwright（计划） | 无 | 启动 → 进全屏 → 播 3 秒 → 断言画面 |
 
 已知限制：渲染层已通过逻辑单测与无头 Edge 截图验证（`shots/`），Tauri/WebView2 真机仍需复核字体与合成表现。
+当前共 27 条单测（`npm test`），覆盖解析、时间轴、布局、弹簧、文件名解析。
 
 ---
 
