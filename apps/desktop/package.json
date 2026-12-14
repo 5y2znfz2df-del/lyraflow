@@ -1,0 +1,21 @@
+{
+  "name": "@lyraflow/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 5273",
+    "build": "vite build",
+    "preview": "vite preview --port 5273"
+  },
+  "dependencies": {
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@lyraflow/lyrics-core": "*",
+    "@lyraflow/renderer": "*",
+    "@lyraflow/subsonic-client": "*",
+    "@lyraflow/theme-kit": "*"
+  }
+}
