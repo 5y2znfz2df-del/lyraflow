@@ -1,0 +1,2 @@
+49412af5086f6b86f7f367056eeb8d361fb081da82f213f6ee7c91fa1d5babed  LyraFlow_0.2.0_x64-portable.exe
+7dd4bb098b6adab17846e118cb6c89df53111c18a0cc81a8af420c2884b2e783  LyraFlow_0.2.0_x64-setup.exe

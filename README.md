@@ -68,6 +68,21 @@ Windows 桌面优先（Tauri 2），核心歌词引擎零依赖、可跨端复�
 
 ## 快速开始
 
+### 直接下载（Windows）
+
+到 [Releases](https://github.com/5y2znfz2df-del/lyraflow/releases) 下载：
+
+| 文件 | 说明 |
+| --- | --- |
+| `LyraFlow_0.2.0_x64-setup.exe` | NSIS 安装包（当前用户安装，无需管理员） |
+| `LyraFlow_0.2.0_x64-portable.exe` | 免安装，双击即用 |
+| `SHA256SUMS.txt` | 校验值 |
+
+> 未做代码签名，Windows 可能提示「未知发布者」；请用 SHA256 校验后运行。
+> 需要系统自带 WebView2（Win11 与更新的 Win10 默认包含）。
+
+### 从源码运行
+
 ```bash
 npm install          # Node ≥ 20
 npm run dev          # Web 预览：http://127.0.0.1:5273
